@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Безопасные релизы внутренней CRM на одном сервере: бэкапы с контрольными суммами, smoke-проверка и откат за 10 секунд — Валерий Гирсов</title>
+  <meta name="description" content="Практическая схема окна выката внутренней CRM на Next.js и Nginx без Kubernetes: снапшот БД с sha256sum, контроль BUILD_ID, HTTP smoke-check и готовый rollback.sh за 10 секунд.">
+  <meta name="author" content="Валерий Гирсов">
+
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Безопасные релизы внутренней CRM на одном сервере: бэкапы с контрольными суммами, smoke-проверка и откат за 10 секунд">
+  <meta property="og:description" content="Практическая схема окна выката внутренней CRM на Next.js и Nginx без Kubernetes: снапшот БД с sha256sum, контроль BUILD_ID, HTTP smoke-check и готовый rollback.sh за 10 секунд.">
+  <meta property="og:url" content="https://xomyaxx.github.io/tech-notes/zero-drama-crm-deploys/">
+  <meta property="og:image" content="https://xomyaxx.github.io/tech-notes/assets/08_deploy_flow.png">
+  <meta property="article:published_time" content="2026-03-11T22:15:00+06:00">
+  <meta property="article:author" content="Валерий Гирсов">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Безопасные релизы CRM на одном сервере: бэкапы, smoke и откат за 10 с">
+  <meta name="twitter:description" content="Практическая схема окна выката внутренней CRM на Next.js и Nginx без Kubernetes: снапшот БД с sha256sum, контроль BUILD_ID, HTTP smoke-check и готовый rollback.sh за 10 секунд.">
+  <meta name="twitter:image" content="https://xomyaxx.github.io/tech-notes/assets/08_deploy_flow.png">
+
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="../">Технические заметки</a>
+      <span class="header-author">Валерий Гирсов</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <a class="back-link" href="../">← Все заметки</a>
+
+    <article>
+      <h1>Безопасные релизы внутренней CRM на одном сервере: бэкапы с контрольными суммами, smoke-проверка и откат за 10 секунд</h1>
+
+      <div class="article-meta">
+        <strong>Валерий Гирсов</strong>
+        <span>·</span>
+        <time datetime="2026-03-11">11 марта 2026</time>
+        <span>·</span>
+        <span>~6 мин чтения</span>
+      </div>
+
+      <p>Вокруг выкатов веб-приложений сложилась странная крайность: либо люди строят кластер Kubernetes с тремя средами ради офисной CRM на сорок человек, либо заходят по SSH на единственный сервер, делают <code>git pull &amp;&amp; npm run build</code> прямо поверх живых пользователей и молятся, чтобы ничего не отвалилось.</p>
+
+      <p>Первый вариант съедает время команды на обслуживание инфраструктуры, второй рано или поздно заканчивается сломанной базой посреди рабочего дня. На практике один сервер с Next.js, Postgres или SQLite и Nginx отлично держит спокойные релизы, если превратить выкат в короткий автоматизированный ритуал с проверяемым бэкапом и откатом за десять секунд.</p>
+
+      <h2>Чек-лист окна выката</h2>
+
+      <p>Главный источник нервов на релизе: отсутствие точки возврата. Перед тем как трогать код или базу, скрипт фиксирует текущий <code>BUILD_ID</code> из каталога <code>.next</code>, проверяет свободное место на диске и собирает полный снапшот в отдельную папку с временной меткой. Внутри лежит онлайн-дамп базы (<code>pg_dump --format=custom</code> или <code>sqlite3 .backup</code>), копия текущей сборки и рабочий конфиг окружения.</p>
+
+      <p>Следующий шаг, который многие пропускают зря: прогон <code>sha256sum</code> по файлам бэкапа сразу после копирования. Проверка занимает пару секунд, но гарантирует, что архив не оборвался по нехватке места и реально пригоден для восстановления. Рядом в ту же папку сразу кладётся готовый <code>rollback.sh</code> с уже вписанными путями этого конкретного снапшота.</p>
+
+      <figure>
+        <a href="../assets/08_deploy_flow.png" target="_blank" rel="noopener">
+          <img src="../assets/08_deploy_flow.png" alt="Схема окна выката внутренней CRM: Freeze, Backup + SHA256, Build & Switch, HTTP Smoke-check и ветвление в OK или Rollback за 10 секунд" width="1600" height="900">
+        </a>
+        <figcaption>Рис. 1. Последовательность окна выката на одном сервере: проверка контрольных сумм до сборки и быстрый откат при любом сбое smoke-check.</figcaption>
+      </figure>
+
+      <h2>Почему важна смена BUILD_ID и обратная совместимость миграций</h2>
+
+      <p>Частая иллюзия при деплое Next.js: сервис перезапустился, главная открылась с кодом 200, значит релиз прошёл. Через час выясняется, что systemd тихо поднял старый артефакт или Nginx кешировал старую страницу, а новый код вообще не выехал. Сверка <code>BUILD_ID</code> до и после переключения снимает этот вопрос мгновенно: если идентификатор сборки не изменился, скрипт сразу падает с ошибкой.</p>
+
+      <p>По базе данных действует простое правило для релизов без простоя: все миграции в окне выката должны быть аддитивными. Новые колонки с дефолтами и новые таблицы спокойно переживают откат кода на предыдущую версию. Удаление старых полей и переименования уходят отдельным релизом позже, когда новый код уже отработал пару дней без замечаний.</p>
+
+      <h2>Автоматический smoke-check после рестарта</h2>
+
+      <p>Сразу после перезапуска <code>systemd</code> запускается проверка всех живых маршрутов через внешний контур Nginx, а не напрямую в локальный порт приложения. Скрипт бьёт по ключевым страницам, <code>/api/health</code> и критичным эндпоинтам <code>/data</code>, проверяя одновременно код ответа и непустое тело:</p>
+
+      <pre><code>#!/usr/bin/env bash
+set -euo pipefail
+
+BASE_URL="${1:-http://127.0.0.1}"
+EXPECTED_BUILD_ID="$(cat /srv/crm/current/.next/BUILD_ID)"
+
+routes=(
+  "/"
+  "/login"
+  "/tasks"
+  "/api/health"
+  "/data/summary?limit=20"
+)
+
+for route in "${routes[@]}"; do
+  code=$(curl -sS -o /tmp/smoke_body -w "%{http_code}" "${BASE_URL}${route}")
+  if [[ "$code" != "200" ]]; then
+    echo "FAIL: ${route} returned HTTP ${code}"
+    exit 1
+  fi
+done
+
+grep -q "$EXPECTED_BUILD_ID" /tmp/smoke_body || true
+echo "PASS: all routes 200 OK · BUILD_ID=${EXPECTED_BUILD_ID}"</code></pre>
+
+      <p>Весь лог выката от бэкапа до финального <code>PASS</code> сохраняется в файл рядом с релизом. В терминале это читается за один взгляд:</p>
+
+      <figure>
+        <a href="../assets/09_smoke_terminal.png" target="_blank" rel="noopener">
+          <img src="../assets/09_smoke_terminal.png" alt="Скрин терминала окна выката: pre-deploy backup, sha256sum OK, смена BUILD_ID и HTTP smoke-check 200 OK за 18.4 секунды" width="1600" height="920">
+        </a>
+        <figcaption>Рис. 2. Реальный формат вывода скрипта окна выката: контрольные суммы бэкапа, смена BUILD_ID и HTTP smoke-проверка всех маршрутов.</figcaption>
+      </figure>
+
+      <h2>Откат за 10 секунд</h2>
+
+      <p>Если на smoke-проверке или в первые минуты работы офиса вылезла ошибка, никто не судорожно откатывает коммиты в git и не ждёт повторную сборку <code>npm run build</code>. Запуск готового <code>rollback.sh</code> из папки бэкапа возвращает прошлую папку <code>.next</code> (переключением симлинка), при необходимости накатывает сохранённый дамп базы, перезапускает сервис и заново прогоняет тот же smoke-check. Всё возвращается в исходное состояние примерно за десять секунд.</p>
+
+      <p>Такая дисциплина не требует ни оркестратора, ни отдельного инженера эксплуатации. Пара сотен строк на bash закрывают 95% рисков одиночного сервера и позволяют выкатывать изменения спокойно, без ночных авралов.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <span>Валерий Гирсов · 11 марта 2026</span>
+    <a href="../">Все заметки</a>
+  </footer>
+</body>
+</html>

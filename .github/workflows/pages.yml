@@ -21,9 +21,12 @@ jobs:
 
       - name: Build static site and decode assets
         run: |
-          mkdir -p _site/assets _site/llm-big-data-rag
+          mkdir -p _site/assets
           cp index.html styles.css _site/
-          cp llm-big-data-rag/index.html _site/llm-big-data-rag/
+          for dir in llm-big-data-rag gpu-video-upscaler-pipeline nextjs-seo-indexnow-pipeline zero-drama-crm-deploys; do
+            mkdir -p "_site/$dir"
+            cp "$dir/index.html" "_site/$dir/"
+          done
           for f in assets-src/*.png.b64; do
             name=$(basename "$f" .b64)
             base64 -d "$f" > "_site/assets/$name"
