@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Технические заметки — Валерий Гирсов</title>
+  <meta name="description" content="Инженерные разборы про LLM в продакшене, работу с большими данными, архитектуру пайплайнов и автоматизацию.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Технические заметки — Валерий Гирсов">
+  <meta property="og:description" content="Инженерные разборы про LLM в продакшене, работу с большими данными и архитектуру пайплайнов.">
+  <meta property="og:url" content="https://xomyaxx.github.io/tech-notes/">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="./">Технические заметки</a>
+      <span class="header-author">Валерий Гирсов</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Инженерные заметки</h1>
+      <p>Практические разборы про языковые модели, пайплайны данных и продакшен-архитектуру без маркетинговой воды.</p>
+    </section>
+
+    <ul class="post-list">
+      <li>
+        <a class="post-card" href="./llm-big-data-rag/">
+          <div class="post-meta">
+            <time datetime="2026-07-18">18 июля 2026</time>
+            <span class="dot">·</span>
+            <span>~7 мин чтения</span>
+            <span class="dot">·</span>
+            <span>Валерий Гирсов</span>
+          </div>
+          <h2>LLM поверх больших данных: почему наивный RAG разваливается в продакшене и что ставить вместо него</h2>
+          <p>Разбор типовых граблей при связке языковых моделей с большими массивами данных и рабочая архитектура: CDC-доставка, read-only SQL в ClickHouse, гибридный поиск с ACL, реранкер и трассировка в Langfuse.</p>
+          <div class="tags">
+            <span class="tag">LLM</span>
+            <span class="tag">Big Data</span>
+            <span class="tag">ClickHouse</span>
+            <span class="tag">RAG</span>
+          </div>
+        </a>
+      </li>
+    </ul>
+  </main>
+
+  <footer class="site-footer">
+    <span>© 2026 Валерий Гирсов</span>
+    <a href="https://github.com/XomyaxX" target="_blank" rel="noopener">github.com/XomyaxX</a>
+  </footer>
+</body>
+</html>

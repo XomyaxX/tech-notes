@@ -1,0 +1,51 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build static site and decode assets
+        run: |
+          mkdir -p _site/assets _site/llm-big-data-rag
+          cp index.html styles.css _site/
+          cp llm-big-data-rag/index.html _site/llm-big-data-rag/
+          for f in assets-src/*.png.b64; do
+            name=$(basename "$f" .b64)
+            base64 -d "$f" > "_site/assets/$name"
+          done
+          touch _site/.nojekyll
+          ls -lh _site/assets/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
