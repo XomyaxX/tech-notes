@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Технические заметки — Валерий Гирсов</title>
+  <meta name="description" content="Инженерные разборы про LLM в продакшене, GPU-пайплайны, техническое SEO на Next.js и надёжные релизы.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Технические заметки — Валерий Гирсов">
+  <meta property="og:description" content="Инженерные разборы про LLM в продакшене, GPU-пайплайны, техническое SEO на Next.js и надёжные релизы.">
+  <meta property="og:url" content="https://xomyaxx.github.io/tech-notes/">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="./">Технические заметки</a>
+      <span class="header-author">Валерий Гирсов</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Инженерные заметки</h1>
+      <p>Практические разборы про языковые модели, пайплайны данных, GPU-рендер и продакшен-инфраструктуру без маркетинговой воды.</p>
+    </section>
+
+    <ul class="post-list">
+      <li>
+        <a class="post-card" href="./gpu-video-upscaler-pipeline/">
+          <div class="post-meta">
+            <time datetime="2026-09-14">14 сентября 2026</time>
+            <span class="dot">·</span>
+            <span>~8 мин чтения</span>
+            <span class="dot">·</span>
+            <span>Валерий Гирсов</span>
+          </div>
+          <h2>Локальный GPU-апскейлер видео для анимации на PyTorch, FFmpeg и NVENC: как убрать узкое место на диске</h2>
+          <p>Потоковый пайплайн через FFmpeg pipe и рекуррентную видео-модель в FP16 на 12 ГБ VRAM: без десятков гигабайт временных PNG на SSD, с аппаратным hevc_nvenc и устойчивым к 502 воркером.</p>
+          <div class="tags">
+            <span class="tag">PyTorch</span>
+            <span class="tag">FFmpeg</span>
+            <span class="tag">NVENC</span>
+            <span class="tag">GPU</span>
+          </div>
+        </a>
+      </li>
+
+      <li>
+        <a class="post-card" href="./llm-big-data-rag/">
+          <div class="post-meta">
+            <time datetime="2026-07-18">18 июля 2026</time>
+            <span class="dot">·</span>
+            <span>~7 мин чтения</span>
+            <span class="dot">·</span>
+            <span>Валерий Гирсов</span>
+          </div>
+          <h2>LLM поверх больших данных: почему наивный RAG разваливается в продакшене и что ставить вместо него</h2>
+          <p>Разбор типовых граблей при связке языковых моделей с большими массивами данных и рабочая архитектура: CDC-доставка, read-only SQL в ClickHouse, гибридный поиск с ACL, реранкер и трассировка в Langfuse.</p>
+          <div class="tags">
+            <span class="tag">LLM</span>
+            <span class="tag">Big Data</span>
+            <span class="tag">ClickHouse</span>
+            <span class="tag">RAG</span>
+          </div>
+        </a>
+      </li>
+
+      <li>
+        <a class="post-card" href="./nextjs-seo-indexnow-pipeline/">
+          <div class="post-meta">
+            <time datetime="2026-05-22">22 мая 2026</time>
+            <span class="dot">·</span>
+            <span>~6 мин чтения</span>
+            <span class="dot">·</span>
+            <span>Валерий Гирсов</span>
+          </div>
+          <h2>Техническое SEO для контентных сайтов на Next.js: IndexNow, Nginx и автоматизация индексации после деплоя</h2>
+          <p>Почему новые страницы на Next.js неделями не попадают в поиск и как ускорить индексацию: единый canonical в Nginx, smoke-check, батч-отправка в IndexNow для Яндекса и Bing и срез органики по API.</p>
+          <div class="tags">
+            <span class="tag">Next.js</span>
+            <span class="tag">SEO</span>
+            <span class="tag">IndexNow</span>
+            <span class="tag">Nginx</span>
+          </div>
+        </a>
+      </li>
+
+      <li>
+        <a class="post-card" href="./zero-drama-crm-deploys/">
+          <div class="post-meta">
+            <time datetime="2026-03-11">11 марта 2026</time>
+            <span class="dot">·</span>
+            <span>~6 мин чтения</span>
+            <span class="dot">·</span>
+            <span>Валерий Гирсов</span>
+          </div>
+          <h2>Безопасные релизы внутренней CRM на одном сервере: бэкапы с контрольными суммами, smoke-проверка и откат за 10 секунд</h2>
+          <p>Как спокойно обновлять внутреннюю корпоративную систему без Kubernetes: снапшот БД и сборки с sha256sum, сверка BUILD_ID, HTTP smoke-проверка маршрутов и готовый rollback.sh.</p>
+          <div class="tags">
+            <span class="tag">DevOps</span>
+            <span class="tag">Nginx</span>
+            <span class="tag">Release</span>
+            <span class="tag">CRM</span>
+          </div>
+        </a>
+      </li>
+    </ul>
+  </main>
+
+  <footer class="site-footer">
+    <span>© 2026 Валерий Гирсов</span>
+    <a href="https://github.com/XomyaxX" target="_blank" rel="noopener">github.com/XomyaxX</a>
+  </footer>
+</body>
+</html>

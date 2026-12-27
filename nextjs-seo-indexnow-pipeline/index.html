@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Техническое SEO для контентных сайтов на Next.js: IndexNow, Nginx и автоматизация индексации после деплоя — Валерий Гирсов</title>
+  <meta name="description" content="Как ускорить попадание новых страниц Next.js в поиск: единые canonical и 301 в Nginx, smoke-check перед пингом, батч-отправка в IndexNow для Яндекса и Bing и контроль органики по API.">
+  <meta name="author" content="Валерий Гирсов">
+
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Техническое SEO для контентных сайтов на Next.js: IndexNow, Nginx и автоматизация индексации после деплоя">
+  <meta property="og:description" content="Как ускорить попадание новых страниц Next.js в поиск: единые canonical и 301 в Nginx, smoke-check перед пингом, батч-отправка в IndexNow для Яндекса и Bing и контроль органики по API.">
+  <meta property="og:url" content="https://xomyaxx.github.io/tech-notes/nextjs-seo-indexnow-pipeline/">
+  <meta property="og:image" content="https://xomyaxx.github.io/tech-notes/assets/06_seo_pipeline.png">
+  <meta property="article:published_time" content="2026-05-22T15:20:00+06:00">
+  <meta property="article:author" content="Валерий Гирсов">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Техническое SEO на Next.js: IndexNow, Nginx и автоматизация индексации">
+  <meta name="twitter:description" content="Как ускорить попадание новых страниц Next.js в поиск: единые canonical и 301 в Nginx, smoke-check перед пингом, батч-отправка в IndexNow для Яндекса и Bing и контроль органики по API.">
+  <meta name="twitter:image" content="https://xomyaxx.github.io/tech-notes/assets/06_seo_pipeline.png">
+
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="../">Технические заметки</a>
+      <span class="header-author">Валерий Гирсов</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <a class="back-link" href="../">← Все заметки</a>
+
+    <article>
+      <h1>Техническое SEO для контентных сайтов на Next.js: IndexNow, Nginx и автоматизация индексации после деплоя</h1>
+
+      <div class="article-meta">
+        <strong>Валерий Гирсов</strong>
+        <span>·</span>
+        <time datetime="2026-05-22">22 мая 2026</time>
+        <span>·</span>
+        <span>~6 мин чтения</span>
+      </div>
+
+      <p>С контентными сайтами на Next.js часто случается странная история. Сайт вроде бы быстрый, страницы отдаются с сервера, <code>sitemap.xml</code> лежит на месте, а свежие статьи и хаб-страницы неделями не появляются в поиске. Команда ждёт, пока краулер сам обойдёт новые разделы, и теряет трафик на старте.</p>
+
+      <p>Когда разбираешь логи Nginx, причина почти всегда оказывается прозаической: краулер тратит бюджет на дубли со слешами, параметры отслеживания и редиректы, а про новые URL поисковик узнаёт с задержкой в одну-две недели. Вместо того чтобы гадать, проще выстроить короткий автоматический конвейер от сборки до пинга в IndexNow.</p>
+
+      <h2>Сначала порядок в Nginx и canonical</h2>
+
+      <p>Пинговать поисковик бесполезно, если одна и та же статья открывается по двум адресам: <code>/guides/rag</code> и <code>/guides/rag/</code>. В Next.js легко получить расхождение между настройкой <code>trailingSlash</code> в конфиге фреймворка и правилами прокси в Nginx. Поисковик видит два разных URL, часть ссылок ведёт на один, часть на другой, и индексация расползается.</p>
+
+      <p>Мы закрепляем один стандарт на уровне Nginx: жёсткий 301-редирект на выбранный вариант слеша, чистый <code>&lt;link rel="canonical"&gt;</code> в метаданных каждой SSR/SSG-страницы и динамический <code>sitemap.xml</code>, в котором поле <code>lastmod</code> обновляется только при реальной правке контента, а не на каждом пересборе проекта. Если на каждом деплое ставить всем страницам сегодняшнюю дату, краулер быстро перестаёт доверять карте сайта.</p>
+
+      <figure>
+        <a href="../assets/06_seo_pipeline.png" target="_blank" rel="noopener">
+          <img src="../assets/06_seo_pipeline.png" alt="Схема SEO-конвейера для Next.js: Build SSR/SSG, Nginx canonical и 301, post-deploy smoke-check, IndexNow API и срез аналитики" width="1600" height="900">
+        </a>
+        <figcaption>Рис. 1. Конвейер после деплоя: от сборки Next.js и проверки канонических URL до батч-пинга в IndexNow и контроля органики по API.</figcaption>
+      </figure>
+
+      <h2>Почему пинг IndexNow идёт строго после smoke-check</h2>
+
+      <p>Протокол IndexNow поддерживают Яндекс и Bing: вы отправляете один POST-запрос со списком новых или обновлённых URL, и поисковик ставит их в приоритетную очередь на обход. Ключ верификации лежит обычным текстовым файлом <code>/{key}.txt</code> в корне сайта и отдаётся напрямую через Nginx.</p>
+
+      <p>Грабли здесь одни, но болезненные. Если дёргать IndexNow прямо в процессе выката, пока контейнер Next.js ещё прогревается, бот приходит по свежему пингу и получает 502. После пары таких ответов домен получает пониженный темп обхода. Поэтому скрипт отправки запускается только после того, как сам проверил каждый URL из списка на <code>HTTP 200</code> и отсутствие случайного <code>noindex</code>.</p>
+
+      <p>Сам пост-деплой скрипт на Python короткий и не требует тяжёлых зависимостей:</p>
+
+      <pre><code>import json, urllib.request
+
+HOST = "example.com"
+KEY = "a8f3c1e9b2d44f08a19c7e5d204b1f6a"
+ENDPOINTS = [
+    "https://yandex.com/indexnow",
+    "https://api.indexnow.org/indexnow",
+]
+
+def submit_indexnow(urls: list[str]) -&gt; None:
+    # 1. Smoke-check: шлём в поиск только живые 200 OK страницы
+    live_urls = []
+    for u in urls:
+        req = urllib.request.Request(u, method="HEAD")
+        with urllib.request.urlopen(req, timeout=8) as r:
+            if r.status == 200:
+                live_urls.append(u)
+
+    if not live_urls:
+        return
+
+    payload = json.dumps({
+        "host": HOST,
+        "key": KEY,
+        "keyLocation": f"https://{HOST}/{KEY}.txt",
+        "urlList": live_urls,
+    }).encode("utf-8")
+
+    # 2. Отправка батча и проверка ответа 200 / 202
+    for ep in ENDPOINTS:
+        req = urllib.request.Request(ep, data=payload, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            assert resp.status in (200, 202), f"{ep} returned {resp.status}"</code></pre>
+
+      <h2>Что меняется по скорости индексации</h2>
+
+      <p>Когда из связки убираются дубли слешей и добавляется автоматический пинг изменившихся страниц после релиза, разрыв с обычным пассивным краулингом становится виден уже на первой неделе. Большая часть новых материалов и хаб-страниц попадает в индекс за 24–48 часов, а не через две недели ожидания обхода по карте сайта.</p>
+
+      <figure>
+        <a href="../assets/07_indexation_speed.png" target="_blank" rel="noopener">
+          <img src="../assets/07_indexation_speed.png" alt="График скорости попадания новых страниц в индекс: обычный краулинг против IndexNow с чистым sitemap и canonical" width="1600" height="820">
+        </a>
+        <figcaption>Рис. 2. Динамика попадания новых URL в поиск после релиза: пассивный обход по sitemap против IndexNow после smoke-check.</figcaption>
+      </figure>
+
+      <h2>Контроль органики без ручного кликанья в отчётах</h2>
+
+      <p>Последняя деталь, которая закрывает цикл: регулярный срез из API веб-аналитики. Открывать руками дашборд раз в месяц и пытаться вспомнить, какие именно страницы выкатили три недели назад, почти никто не успевает. Небольшой скрипт по расписанию забирает переходы из поиска, отказы и список новых посадочных страниц с первыми визитами, и складывает в компактную сводку.</p>
+
+      <p>Если через неделю после деплоя и ответа <code>202 Accepted</code> от IndexNow по новой группе страниц ноль показов и ноль визитов из поиска, проблема видна сразу. Обычно там оказывается забытый <code>robots.txt</code>, битый canonical или закрытый раздел в шаблоне, и это чинится в тот же день, а не через квартал.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <span>Валерий Гирсов · 22 мая 2026</span>
+    <a href="../">Все заметки</a>
+  </footer>
+</body>
+</html>

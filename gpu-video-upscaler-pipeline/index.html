@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Локальный GPU-апскейлер видео для анимации на PyTorch, FFmpeg и NVENC: как убрать узкое место на диске — Валерий Гирсов</title>
+  <meta name="description" content="Потоковый пайплайн апскейла видео без промежуточных PNG на SSD: FFmpeg stdout/stdin pipe, рекуррентная видео-модель в FP16 на 12 ГБ VRAM, hevc_nvenc и воркер с heartbeat.">
+  <meta name="author" content="Валерий Гирсов">
+
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Локальный GPU-апскейлер видео для анимации на PyTorch, FFmpeg и NVENC: как убрать узкое место на диске">
+  <meta property="og:description" content="Потоковый пайплайн апскейла видео без промежуточных PNG на SSD: FFmpeg stdout/stdin pipe, рекуррентная видео-модель в FP16 на 12 ГБ VRAM, hevc_nvenc и воркер с heartbeat.">
+  <meta property="og:url" content="https://xomyaxx.github.io/tech-notes/gpu-video-upscaler-pipeline/">
+  <meta property="og:image" content="https://xomyaxx.github.io/tech-notes/assets/04_upscaler_pipe.png">
+  <meta property="article:published_time" content="2026-09-14T11:00:00+06:00">
+  <meta property="article:author" content="Валерий Гирсов">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Локальный GPU-апскейлер видео на PyTorch, FFmpeg и NVENC">
+  <meta name="twitter:description" content="Потоковый пайплайн апскейла видео без промежуточных PNG на SSD: FFmpeg stdout/stdin pipe, рекуррентная видео-модель в FP16 на 12 ГБ VRAM, hevc_nvenc и воркер с heartbeat.">
+  <meta name="twitter:image" content="https://xomyaxx.github.io/tech-notes/assets/04_upscaler_pipe.png">
+
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="../">Технические заметки</a>
+      <span class="header-author">Валерий Гирсов</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <a class="back-link" href="../">← Все заметки</a>
+
+    <article>
+      <h1>Локальный GPU-апскейлер видео для анимации на PyTorch, FFmpeg и NVENC: как убрать узкое место на диске</h1>
+
+      <div class="article-meta">
+        <strong>Валерий Гирсов</strong>
+        <span>·</span>
+        <time datetime="2026-09-14">14 сентября 2026</time>
+        <span>·</span>
+        <span>~8 мин чтения</span>
+      </div>
+
+      <p>Типовой скрипт для апскейла видео из репозиториев на GitHub почти всегда устроен одинаково: запускаем FFmpeg, выгружаем ролик в папку с PNG, прогоняем нейросеть по картинкам, потом собираем обратно в MP4. На десятисекундном тесте схема работает идеально.</p>
+
+      <p>Как только в работу приходит шестиминутный анимационный ролик в 24 fps, математика быстро портит настроение. В шести минутах около 8 640 кадров. Каждый кадр в 1080p PNG весит пару мегабайт, а после апскейла в 4K уже 6–8 мегабайт. На один ролик улетает почти 70 гигабайт временных файлов. Видеокарта при этом половину времени простаивает, пока Python и файловая система перемалывают тысячи мелких PNG, а ресурс NVMe сгорает за пару месяцев плотного рендера.</p>
+
+      <h2>Почему покадровые модели не подходят для анимации</h2>
+
+      <p>Первое искушение при апскейле мультфильмов и 2D/3D-анимации: взять популярную покадровую модель вроде Real-ESRGAN и прогнать кадры по очереди. На статичном скриншоте картинка резкая, но в движении появляется неприятный «кипящий» контур. Тонкие линии на персонажах и мелкая текстура фона начинают дрожать от кадра к кадру, потому что сеть каждый раз додумывает детали заново, не видя соседей по таймлайну.</p>
+
+      <p>Решается это переходом на рекуррентные видео-модели уровня AnimeSR v2 или MSRSWVSR. Вместо одиночной картинки сеть получает скользящее окно <code>(prev, cur, next)</code> и протаскивает скрытое состояние с предыдущего шага. Контуры перестают прыгать, а по времени инференса такой проход почти не проигрывает покадровому, если правильно подавать данные на GPU.</p>
+
+      <h2>Убираем диск из цикла: FFmpeg pipe + PyTorch + NVENC</h2>
+
+      <p>Чтобы видеокарта не ждала SSD, промежуточные файлы нужно убрать целиком. Два процесса FFmpeg живут рядом с Python-воркером: первый декодирует исходник в сырой поток <code>rgb24</code> и отдаёт байты в <code>stdout</code>, второй забирает готовые 4K-кадры из <code>stdin</code> и сразу жмёт их аппаратным энкодером <code>hevc_nvenc</code> с постоянным качеством <code>-cq 18</code>.</p>
+
+      <figure>
+        <a href="../assets/04_upscaler_pipe.png" target="_blank" rel="noopener">
+          <img src="../assets/04_upscaler_pipe.png" alt="Схема потокового GPU-апскейлера: FFmpeg Decode Pipe, PyTorch Recurrent prev/cur/next на 12 ГБ VRAM, FFmpeg NVENC и очередь воркеров с heartbeat" width="1600" height="900">
+        </a>
+        <figcaption>Рис. 1. Потоковый конвейер без выгрузки PNG на диск: декодер, рекуррентная модель в FP16, аппаратный NVENC и контур управления воркером.</figcaption>
+      </figure>
+
+      <p>На карте с 12 ГБ VRAM главная задача: не вылететь в OOM на середине ролика. Входной кадр 1080p в <code>float16</code> вместе со скрытым состоянием спокойно влезает в память, если запускать проход внутри <code>torch.inference_mode()</code>, не копить граф вычислений и сразу сбрасывать результат в pinned RAM для записи в пайп энкодера. Если приходит нестандартный исходник шире Full HD, включается тайлинг с небольшим перекрытием по краям.</p>
+
+      <p>Ядро потокового цикла в воркере умещается в тридцать строк без лишних прослоек:</p>
+
+      <pre><code>def upscale_stream(src_path: str, dst_path: str, w: int, h: int, model, scale: int = 2):
+    dec = subprocess.Popen(
+        ["ffmpeg", "-v", "error", "-i", src_path, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+        stdout=subprocess.PIPE,
+    )
+    enc = subprocess.Popen(
+        [
+            "ffmpeg", "-y", "-v", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w*scale}x{h*scale}", "-r", "24", "-i", "pipe:0",
+            "-i", src_path, "-map", "0:v:0", "-map", "1:a?", "-c:a", "copy",
+            "-c:v", "hevc_nvenc", "-preset", "p5", "-cq", "18", dst_path,
+        ],
+        stdin=subprocess.PIPE,
+    )
+
+    frame_bytes = w * h * 3
+    prev_f, cur_f, state = None, None, None
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16):
+        while raw := dec.stdout.read(frame_bytes):
+            nxt_f = torch.frombuffer(bytearray(raw), dtype=torch.uint8).view(h, w, 3)
+            nxt_f = nxt_f.permute(2, 0, 1).unsqueeze(0).to("cuda", non_blocking=True).float() / 255.0
+            if cur_f is not None:
+                out, state = model.step(prev_f or cur_f, cur_f, nxt_f, state)
+                out_rgb = (out.clamp(0, 1)[0].permute(1, 2, 0) * 255).byte().cpu().numpy()
+                enc.stdin.write(out_rgb.tobytes())
+            prev_f, cur_f = cur_f, nxt_f</code></pre>
+
+      <p>Обратите внимание на флаг <code>-map 1:a? -c:a copy</code> у энкодера: оригинальная звуковая дорожка переносится в итоговый файл без перекодирования, а если звук в исходнике отсутствует, FFmpeg не падает с ошибкой.</p>
+
+      <h2>Что дали замеры на 6-минутном ролике</h2>
+
+      <p>Разницу между выгрузкой PNG на диск и потоковым pipe хорошо видно уже на первом реальном прогоне. При одинаковой модели, одинаковом разрешении и той же карте на 12 ГБ VRAM время полного рендера падает с 41 минуты до 16 минут, а запись на диск сжимается с 68.4 ГБ до 0.9 ГБ (только итоговый HEVC-файл).</p>
+
+      <figure>
+        <a href="../assets/05_upscaler_bench.png" target="_blank" rel="noopener">
+          <img src="../assets/05_upscaler_bench.png" alt="Сравнение PNG на диск против потокового pipe: время рендера 41 мин против 16 мин и запись на SSD 68.4 ГБ против 0.9 ГБ" width="1600" height="820">
+        </a>
+        <figcaption>Рис. 2. Замер на шестиминутном ролике (1080p в 4K, 24 fps, ~8 640 кадров) на GPU с 12 ГБ VRAM.</figcaption>
+      </figure>
+
+      <p>Второй заметный плюс: ровный FPS без провалов. В варианте с PNG нагрузка на GPU скакала пилой от 20% до 95%, потому что Python упирался в чтение и сжатие картинок. В потоковом режиме загрузка ядра держится на 94–98% от первого до последнего кадра.</p>
+
+      <h2>Очередь воркеров и защита от 502 при рестарте бэкенда</h2>
+
+      <p>Когда апскейлер крутится не руками из терминала, а как фоновый воркер под веб-интерфейсом, всплывает неочевидная проблема. Видео рендерится 15–20 минут, а бэкенд в это время могут перезапустить ради мелкого фикса. Если воркер при первой ошибке HTTP 502 падает и бросает задачу, двадцать минут работы GPU улетают в трубу.</p>
+
+      <p>Мы развели протокол обмена на два коротких действия: <code>claim</code> при старте (воркер берёт задачу в аренду с TTL) и лёгкий <code>heartbeat</code> каждые 15 секунд с текущим процентом кадров. Если запрос heartbeat ловит 502, 504 или таймаут сети, воркер не останавливает пайплайн FFmpeg. Он просто уходит в экспоненциальную паузу и продолжает рендерить кадры локально, пока API не поднимется. Как только бэкенд снова отвечает 200, прогресс синхронизируется с актуального кадра, а итоговый файл спокойно загружается по завершении.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <span>Валерий Гирсов · 14 сентября 2026</span>
+    <a href="../">Все заметки</a>
+  </footer>
+</body>
+</html>
